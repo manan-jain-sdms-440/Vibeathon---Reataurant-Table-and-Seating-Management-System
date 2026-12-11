@@ -74,3 +74,13 @@ So if he booking is it 17:30, then the table should not be able to be booked atl
 but before that we can book it.
 
 ---
+Tenth Prompt. 
+Labels under tables: the uneven white pills are replaced by one consistent two-line caption, the same for every table:
+
+Line 1: a coloured status dot, then bold status text ("Free · next 19:00", "Seated · until 18:30", "Reserved 17:30–19:00", "Held for 17:43 arrival").
+Line 2: the guest name and party size in grey.
+Both lines are always reserved, so the tiles in each row line up.
+Not about the lines, 
+
+Look into the image, and check, and i need you to not add these squares, instead use something more professionally designed floor.
+

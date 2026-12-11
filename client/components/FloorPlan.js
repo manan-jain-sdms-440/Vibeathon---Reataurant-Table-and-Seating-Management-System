@@ -17,12 +17,30 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import WbSunnyOutlinedIcon from '@mui/icons-material/WbSunnyOutlined';
+import TableRestaurantOutlinedIcon from '@mui/icons-material/TableRestaurantOutlined';
+import ParkOutlinedIcon from '@mui/icons-material/ParkOutlined';
+import ChairOutlinedIcon from '@mui/icons-material/ChairOutlined';
 import RestaurantLoader from '@/components/loader/RestaurantLoader';
 import { FLOOR_COLORS, paneSx, paneHeaderSx } from '@/components/FloorView';
 
 const AREAS = ['All', 'Indoor', 'Outdoor', 'Window'];
-// Wide tables span two grid columns only when the canvas itself is at least 600px wide.
+// Wide tables span two grid columns only when their zone is at least 600px wide.
 const WIDE_PANE = '@container (min-width: 600px)';
+// Zones sit two-up once the floor canvas is at least 760px wide.
+const ZONES_2UP = '@container floor (min-width: 760px)';
+
+/** Architect-style area zones, in display order. Tables with any other area fall into "Other". */
+const ZONES = [
+  { key: 'window', label: 'Window', Icon: WbSunnyOutlinedIcon, tint: '#eef6fb', line: 'rgba(56,120,160,0.35)', ink: '#2f5f7a' },
+  { key: 'indoor', label: 'Indoor', Icon: TableRestaurantOutlinedIcon, tint: '#f7f3ee', line: 'rgba(140,110,80,0.35)', ink: '#6b5440' },
+  { key: 'outdoor', label: 'Outdoor', Icon: ParkOutlinedIcon, tint: '#eef5ef', line: 'rgba(70,130,85,0.35)', ink: '#3f6b4a' },
+  { key: 'other', label: 'Other', Icon: ChairOutlinedIcon, tint: '#f3f4f6', line: 'rgba(100,116,139,0.35)', ink: '#475569' },
+];
+const zoneKey = (area) => {
+  const a = String(area || '').toLowerCase();
+  return ZONES.some((z) => z.key === a) ? a : 'other';
+};
 
 function tableSize(seats) {
   if (seats <= 2) return { width: 64, height: 52 };
@@ -30,29 +48,44 @@ function tableSize(seats) {
   return { width: '100%', maxWidth: 150, height: 60 };
 }
 
-function Chair({ filled, color }) {
+// Darkens a colour for the visible "thickness" edge of a raised block.
+const darker = (color, amount = 28) => `color-mix(in srgb, ${color} ${100 - amount}%, #0f172a)`;
+
+const CHAIR_GAP = '6px'; // between chairs, and between chairs and the table edge
+const DEPTH = 6; // visible thickness of a table block
+const FIGURE_H = 11 + 6 + 60 + DEPTH + 6 + 11; // chairs + table area, identical for every tile
+
+const BACK_SIDE = { top: 'borderTopWidth', bottom: 'borderBottomWidth', left: 'borderLeftWidth', right: 'borderRightWidth' };
+
+/** A seat with a 3px backrest on the side away from the table (`back`). */
+function Chair({ filled, color, back = 'top' }) {
+  const vertical = back === 'left' || back === 'right';
+  const backColor = filled ? darker(color, 30) : '#c3cccb';
   return (
     <Box
       component="span"
       sx={{
         display: 'block',
-        width: 14,
-        height: 9,
+        boxSizing: 'border-box',
+        width: vertical ? 11 : 16,
+        height: vertical ? 16 : 11,
         flex: 'none',
-        borderRadius: '3px',
-        bgcolor: filled ? color : 'background.paper',
-        border: '1.5px solid',
-        borderColor: filled ? color : 'grey.400',
+        borderRadius: '4px',
+        bgcolor: filled ? color : '#e7ecec',
+        border: '1px solid',
+        borderColor: filled ? darker(color, 12) : '#c3cccb',
+        [BACK_SIDE[back]]: '3px',
+        [`border${back[0].toUpperCase()}${back.slice(1)}Color`]: backColor,
       }}
     />
   );
 }
 
-function ChairRow({ count, offset, guests, color }) {
+function ChairRow({ count, offset, guests, color, back }) {
   return (
-    <Box component="span" sx={{ display: 'flex', justifyContent: 'center', gap: '4px', minHeight: 9 }}>
+    <Box component="span" sx={{ display: 'flex', justifyContent: 'center', gap: CHAIR_GAP, minHeight: 11 }}>
       {Array.from({ length: count }, (_, i) => (
-        <Chair key={i} filled={offset + i < guests} color={color} />
+        <Chair key={i} back={back} filled={offset + i < guests} color={color} />
       ))}
     </Box>
   );
@@ -67,12 +100,21 @@ function PlanTable({ table, state, text, reservation, selected, onSelect, onBook
   const descId = `floor-plan-${table.id}-desc`;
   const top = seats <= 2 ? 0 : Math.ceil(seats / 2);
   const bottom = seats <= 2 ? 0 : seats - top;
+  const edge = darker(c.border);
+  const restShadow = `0 ${DEPTH}px 0 ${edge}, 0 16px 22px rgba(15,23,42,.18)`;
+  const liftShadow = `0 ${DEPTH}px 0 ${edge}, 0 24px 30px rgba(15,23,42,.24)`;
+  const size = tableSize(seats);
+  // Caption cap: the table unit's width + 24px, but never so narrow that a time range is cut.
+  const unitW = seats <= 2 ? size.width + 2 * (11 + 6) : wide ? size.maxWidth : size.width;
+  const captionMax = Math.max(unitW + 24, 140);
+  const party = Number(reservation?.party_size) || 0;
 
   const tableBox = (
     <Box
       component="span"
+      className="plan-table-top"
       sx={{
-        ...tableSize(seats),
+        ...size,
         flex: wide ? '1 1 auto' : 'none',
         display: 'flex',
         flexDirection: 'column',
@@ -80,9 +122,14 @@ function PlanTable({ table, state, text, reservation, selected, onSelect, onBook
         justifyContent: 'center',
         borderRadius: '10px',
         bgcolor: c.bg,
+        backgroundImage: `linear-gradient(160deg, color-mix(in srgb, ${c.bg} 40%, #fff) 0%, ${c.bg} 55%, color-mix(in srgb, ${c.bg} 85%, ${c.border}) 100%)`,
         border: '2px solid',
         borderColor: c.border,
         color: c.text,
+        boxShadow: selected ? liftShadow : restShadow,
+        transform: selected ? 'translateY(-4px)' : 'none',
+        transition: 'transform 150ms ease, box-shadow 150ms ease',
+        '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
       }}
     >
       <Typography component="span" sx={{ fontWeight: 800, fontSize: '0.95rem', lineHeight: 1.1 }}>
@@ -132,37 +179,65 @@ function PlanTable({ table, state, text, reservation, selected, onSelect, onBook
         },
         '& .book-hint': { opacity: 0, transition: 'opacity 120ms' },
         '&:hover .book-hint, &.Mui-focusVisible .book-hint': { opacity: 1 },
+        '&:hover .plan-table-top, &.Mui-focusVisible .plan-table-top': {
+          transform: 'translateY(-4px)',
+          boxShadow: liftShadow,
+        },
+        '@media (prefers-reduced-motion: reduce)': {
+          transition: 'none',
+          '& .book-hint': { transition: 'none' },
+          '&:hover .plan-table-top, &.Mui-focusVisible .plan-table-top': {
+            transform: selected ? 'translateY(-4px)' : 'none',
+          },
+        },
       }}
     >
-      {seats <= 2 ? (
-        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: '4px', py: '13px' }}>
-          <Box component="span" sx={{ transform: 'rotate(90deg)' }}>
-            <Chair filled={guests > 0} color={c.rail} />
-          </Box>
-          {tableBox}
-          <Box component="span" sx={{ transform: 'rotate(90deg)' }}>
-            <Chair filled={guests > 1} color={c.rail} />
-          </Box>
-        </Box>
-      ) : (
-        <Box
-          component="span"
-          sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', width: wide ? '100%' : 'auto' }}
-        >
-          <ChairRow count={top} offset={0} guests={guests} color={c.rail} />
-          <Box component="span" sx={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+      <Box component="span" sx={{ height: FIGURE_H, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+        {seats <= 2 ? (
+          <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: CHAIR_GAP, pb: `${DEPTH}px` }}>
+            <Chair back="left" filled={guests > 0} color={c.rail} />
             {tableBox}
+            <Chair back="right" filled={guests > 1} color={c.rail} />
           </Box>
-          <ChairRow count={bottom} offset={top} guests={guests} color={c.rail} />
+        ) : (
+          <Box
+            component="span"
+            sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: CHAIR_GAP, width: wide ? '100%' : 'auto' }}
+          >
+            <ChairRow count={top} offset={0} guests={guests} color={c.rail} back="top" />
+            <Box component="span" sx={{ display: 'flex', justifyContent: 'center', width: '100%', mb: `${DEPTH}px` }}>
+              {tableBox}
+            </Box>
+            <ChairRow count={bottom} offset={top} guests={guests} color={c.rail} back="bottom" />
+          </Box>
+        )}
+      </Box>
+      <Box
+        component="span"
+        id={descId}
+        sx={{
+          display: 'block',
+          boxSizing: 'border-box',
+          width: '100%',
+          maxWidth: captionMax,
+          minWidth: 0,
+          minHeight: 38, // always two lines, so every tile in a row lines up
+          px: 0.75,
+          py: '2px',
+          borderRadius: '6px',
+          bgcolor: 'rgba(255,255,255,0.7)',
+          textAlign: 'center',
+        }}
+      >
+        <Box component="span" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px', minWidth: 0, height: 18 }}>
+          <Box component="span" aria-hidden="true" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: c.rail, flex: 'none' }} />
+          <Typography component="span" noWrap sx={{ fontSize: '0.75rem', fontWeight: 700, color: c.text, lineHeight: '18px', minWidth: 0 }}>
+            {text || c.label}
+          </Typography>
         </Box>
-      )}
-      <Box component="span" id={descId} sx={{ display: 'block', textAlign: 'center', width: '100%', minWidth: 0 }}>
-        <Typography component="span" variant="caption" sx={{ display: 'block', fontWeight: 700, color: c.text, lineHeight: 1.4 }} noWrap>
-          {text || c.label}
-        </Typography>
         {!isFree && reservation && (
-          <Typography component="span" variant="caption" sx={{ display: 'block', color: 'text.secondary', lineHeight: 1.4 }} noWrap>
-            {reservation.guest_name} · {reservation.party_size}
+          <Typography component="span" noWrap sx={{ display: 'block', fontSize: '0.7rem', color: 'text.secondary', lineHeight: '16px' }}>
+            {reservation.guest_name} · {party} {party === 1 ? 'guest' : 'guests'}
           </Typography>
         )}
       </Box>
@@ -277,6 +352,9 @@ export default function FloorPlan({
   const items = floor || [];
   const shown =
     area === 'All' ? items : items.filter((f) => String(f.table.area || '').toLowerCase() === area.toLowerCase());
+  const zones = ZONES.map((z) => ({ ...z, tables: shown.filter((f) => zoneKey(f.table.area) === z.key) })).filter(
+    (z) => z.tables.length > 0
+  );
   const hint = isToday
     ? 'Click a free table to book it. Click a reserved or seated table to show only its bookings.'
     : 'Click a free table to book it. Click a reserved table to show only its bookings.';
@@ -331,11 +409,12 @@ export default function FloorPlan({
             flex: 1,
             minHeight: { xs: 200, md: 0 },
             overflow: { md: 'auto' },
-            containerType: 'inline-size',
-            bgcolor: 'grey.50',
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: 3,
+            container: 'floor / inline-size',
+            // The floor: a smooth, matte, warm-neutral surface.
+            backgroundColor: '#f3f1ed',
+            backgroundImage: 'radial-gradient(ellipse at top, #fbfaf8 0%, #f3f1ed 100%)',
+            boxShadow: 'inset 0 0 0 1px rgba(15,23,42,0.06), inset 0 8px 24px rgba(15,23,42,0.04)',
+            borderRadius: '16px',
             p: 1.5,
           }}
         >
@@ -354,20 +433,58 @@ export default function FloorPlan({
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                gridTemplateColumns: '1fr',
                 gap: 1.5,
-                alignContent: 'start',
                 alignItems: 'start',
+                [ZONES_2UP]: { gridTemplateColumns: zones.length > 1 ? '1fr 1fr' : '1fr' },
               }}
             >
-              {shown.map((f) => (
-                <PlanTable
-                  key={f.table.id}
-                  {...f}
-                  selected={selectedTableId === f.table.id}
-                  onSelect={onSelectTable}
-                  onBook={onBookTable}
-                />
+              {zones.map(({ key, label, Icon, tint, line, ink, tables }) => (
+                <Box
+                  key={key}
+                  data-zone={key}
+                  sx={{
+                    minWidth: 0,
+                    containerType: 'inline-size',
+                    bgcolor: tint,
+                    border: '1px dashed',
+                    borderColor: line,
+                    borderRadius: '12px',
+                    px: 1.25,
+                    pt: 1,
+                    pb: 1.25,
+                    // An odd last zone spans the full row when zones sit two-up.
+                    [ZONES_2UP]: { '&:last-of-type:nth-of-type(odd)': { gridColumn: '1 / -1' } },
+                  }}
+                >
+                  <Typography
+                    variant="overline"
+                    component="div"
+                    sx={{ display: 'flex', alignItems: 'center', gap: 0.75, color: ink, fontWeight: 700, fontSize: '0.68rem', letterSpacing: '0.08em', lineHeight: '20px', mb: 0.75 }}
+                  >
+                    <Icon aria-hidden="true" sx={{ fontSize: 16 }} />
+                    {label}
+                  </Typography>
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                      gap: 1.5,
+                      alignContent: 'start',
+                      alignItems: 'stretch',
+                    }}
+                  >
+                    {tables.map((f) => (
+                      <PlanTable
+                        key={f.table.id}
+                        {...f}
+                        selected={selectedTableId === f.table.id}
+                        onSelect={onSelectTable}
+                        onBook={onBookTable}
+                      />
+                    ))}
+                  </Box>
+                </Box>
               ))}
             </Box>
           )}
